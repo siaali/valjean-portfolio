@@ -52,7 +52,10 @@
     if (wrap) {
       var portrait = site.portrait || '';
       if (portrait) {
-        $$('[data-site-portrait]').forEach(function (el) { el.src = portrait; });
+        $$('[data-site-portrait]').forEach(function (el) {
+          el.setAttribute('data-orig', portrait);
+          el.src = imgUrl(portrait);
+        });
         wrap.hidden = false;
       } else {
         wrap.hidden = true;
@@ -192,7 +195,8 @@
     var box = $('#heroMedia');
     if (!box) return;
     var img = new Image();
-    img.src = hero.poster || '';
+    if (hero.poster) img.setAttribute('data-orig', hero.poster);
+    img.src = imgUrl(hero.poster || '');
     img.alt = '';
     box.appendChild(img);
     box.classList.add('is-fallback');
@@ -245,7 +249,7 @@
       var isPortrait = !w.flowAspect && ar < 1; // 显式 flowAspect 的卡片走真实比例铺满，不套竖屏留黑边规则
       return '<a class="card reveal" href="work.html?w=' + encodeURIComponent(w.id) + '">' +
         '<div class="card-media' + (isPortrait ? ' is-portrait' : '') + '" style="--card-ar:' + ar.toFixed(4) + '">' +
-          '<img src="' + esc(w.cover) + '" alt="' + esc(w.title) + '" loading="lazy">' +
+          '<img src="' + esc(imgUrl(w.cover)) + '" data-orig="' + esc(w.cover) + '" alt="' + esc(w.title) + '" loading="lazy">' +
           '<span class="card-explore">Explore ↗</span>' +
         '</div>' +
         '<div class="card-meta"><div>' +
@@ -412,6 +416,31 @@
     return out;
   }
 
+  /* 图片双源：大陆访客走 CDN，海外与本地保持原路径。
+     约定：OSS 桶 img/ 前缀下的文件名与 assets/img/ 下完全一致，
+     所以 works.json 不用加字段，换图仍然是「同名覆盖」。 */
+  var IMG_CN_BASE = 'https://v.valjeanfilms.com/img/';
+
+  function imgUrl(p) {
+    p = p ? String(p).trim() : '';
+    if (!p) return '';
+    if (/^(?:https?:)?\/\//i.test(p) || /^data:/i.test(p)) return p; // 外链 / 内联不动
+    if (isLocalHost()) return p;
+    var mode = regionOverride() || (isMainlandCN() ? 'cn' : 'global');
+    if (mode !== 'cn') return p;
+    // 保留 assets/img/ 之后的相对路径（stills 子目录也一并保留），避免同名文件互相覆盖
+    var rel = p.replace(/^\.?\/?assets\/img\//, '');
+    return rel && rel !== p ? IMG_CN_BASE + rel : p;
+  }
+
+  /* 图片兜底：CDN 图挂了（欠费 / 封顶 / 404）自动回退 data-orig 里的原路径，不出现黑块 */
+  document.addEventListener('error', function (e) {
+    var t = e.target;
+    if (!t || t.tagName !== 'IMG') return;
+    var orig = t.getAttribute('data-orig');
+    if (orig && t.getAttribute('src') !== orig) t.setAttribute('src', orig);
+  }, true);
+
   function embedUrl(raw) {
     if (!raw) return null;
     var u = String(raw).trim(), m;
@@ -523,7 +552,7 @@
     var cover = document.createElement('div');
     cover.className = 'player-cover';
     cover.innerHTML =
-      '<img src="' + esc(v.poster) + '" alt="">' +
+      '<img src="' + esc(imgUrl(v.poster)) + '" data-orig="' + esc(v.poster) + '" alt="">' +
       '<span class="play-btn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3.5v17l15-8.5z"/></svg></span>' +
       '<span class="player-caption">' + (playable ? 'Play film' : 'Preview player') + '</span>';
     frame.appendChild(cover);
@@ -618,7 +647,8 @@
     var imgs = [], cur = 0;
 
     function render() {
-      img.src = imgs[cur];
+      img.setAttribute('data-orig', imgs[cur]);
+      img.src = imgUrl(imgs[cur]);
       img.alt = 'Still ' + (cur + 1);
       count.textContent = (cur + 1) + ' / ' + imgs.length;
       $('#lbPrev').hidden = imgs.length < 2;
@@ -663,7 +693,7 @@
     grid.style.setProperty('--stills-ar', parseAspect(w.aspect).toFixed(4));
     grid.innerHTML = list.map(function (src, i) {
       return '<button type="button" data-still="' + i + '" aria-label="Open still ' + (i + 1) + '">' +
-        '<img src="' + esc(src) + '" alt="' + esc(w.title) + ' — still ' + (i + 1) + '" loading="lazy"></button>';
+        '<img src="' + esc(imgUrl(src)) + '" data-orig="' + esc(src) + '" alt="' + esc(w.title) + ' — still ' + (i + 1) + '" loading="lazy"></button>';
     }).join('');
     $$('[data-still]', grid).forEach(function (btn) {
       btn.addEventListener('click', function () {
